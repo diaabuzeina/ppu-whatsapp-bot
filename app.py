@@ -1,11 +1,13 @@
 """بوت واتساب للأسئلة الشائعة - جامعة بوليتكنك فلسطين (حسب نمط الفصل 16)."""
 import csv
+import json
 import os
+import urllib.request
 import re
 import sqlite3
 
-from fastapi import FastAPI, Form
-from fastapi.responses import Response
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import PlainTextResponse, Response
 from twilio.twiml.messaging_response import MessagingResponse
 from whoosh.fields import Schema, TEXT, ID
 from whoosh.filedb.filestore import RamStorage
@@ -100,14 +102,66 @@ def health():
     return {"status": "ok", "faqs": len(get_faqs(conn))}
 
 
+def answer_for(text):
+    text = text.strip()
+    if normalize(text) in {"مرحبا", "السلام عليكم", "اهلا", "hi", "hello"}:
+        return GREETING
+    return find_answer(text, faq_index, faq_parser) or FALLBACK
+
+
+# ---------- 4a) Twilio (TwiML) ----------
 @app.post("/whatsapp-webhook")
 def whatsapp_webhook(Body: str = Form(...), From: str = Form(...)):
-    text = Body.strip()
-    if normalize(text) in {"مرحبا", "السلام عليكم", "اهلا", "hi", "hello"}:
-        answer = GREETING
-    else:
-        answer = find_answer(text, faq_index, faq_parser) or FALLBACK
-    print(f"{From}: {text!r} -> {answer[:40]!r}")
+    answer = answer_for(Body)
+    print(f"[twilio] {From}: {Body!r} -> {answer[:40]!r}")
     reply = MessagingResponse()
     reply.message(answer)
     return Response(content=str(reply), media_type="application/xml")
+
+
+# ---------- 4b) Meta WhatsApp Cloud API ----------
+# Set these in Render > Environment (never in the code):
+META_TOKEN = os.getenv("META_TOKEN", "")              # access token
+META_PHONE_ID = os.getenv("META_PHONE_ID", "")        # Phone number ID of the test number
+META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "ppu-verify")  # any word you choose
+GRAPH = os.getenv("GRAPH_VERSION", "v23.0")
+
+
+def meta_send(to, text):
+    """Reply by calling Meta's API (Meta does not use TwiML)."""
+    req = urllib.request.Request(
+        f"https://graph.facebook.com/{GRAPH}/{META_PHONE_ID}/messages",
+        data=json.dumps({"messaging_product": "whatsapp", "to": to,
+                         "type": "text", "text": {"body": text}}).encode(),
+        headers={"Authorization": f"Bearer {META_TOKEN}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        print("[meta] send failed:", e.code, e.read().decode()[:300])
+        return e.code
+
+
+@app.get("/meta-webhook")
+def meta_verify(request: Request):
+    """Meta checks the URL once: we must echo hub.challenge if the token matches."""
+    q = request.query_params
+    if q.get("hub.mode") == "subscribe" and q.get("hub.verify_token") == META_VERIFY_TOKEN:
+        return PlainTextResponse(q.get("hub.challenge", ""))
+    return PlainTextResponse("forbidden", status_code=403)
+
+
+@app.post("/meta-webhook")
+async def meta_webhook(request: Request):
+    data = await request.json()
+    for entry in data.get("entry", []):
+        for change in entry.get("changes", []):
+            for msg in change.get("value", {}).get("messages", []):
+                if msg.get("type") != "text":
+                    continue
+                sender, text = msg["from"], msg["text"]["body"]
+                answer = answer_for(text)
+                print(f"[meta] {sender}: {text!r} -> {answer[:40]!r}")
+                meta_send(sender, answer)
+    return {"status": "ok"}          # always 200, or Meta keeps retrying
