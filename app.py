@@ -7,7 +7,7 @@ import re
 import sqlite3
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from twilio.twiml.messaging_response import MessagingResponse
 from whoosh.fields import Schema, TEXT, ID
 from whoosh.filedb.filestore import RamStorage
@@ -95,6 +95,30 @@ faq_parser = QueryParser("question", faq_index.schema, group=OrGroup)
 
 # ---------- 4) FastAPI + TwiML ----------
 app = FastAPI(title="PPU WhatsApp FAQ Bot")
+
+
+PRIVACY_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>PPU-bot Privacy Policy</title>
+<style>body{font-family:Arial,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;line-height:1.7;color:#222}
+h1{font-size:24px}h2{font-size:18px;margin-top:28px}.ar{direction:rtl;text-align:right}</style></head><body>
+<h1>PPU-bot Privacy Policy</h1>
+<p>PPU-bot is an educational WhatsApp FAQ bot built for teaching purposes at Palestine Polytechnic University.</p>
+<h2>What we receive</h2>
+<p>When you message the bot, we receive your WhatsApp phone number and the text of your message, only to send back an answer.</p>
+<h2>What we store</h2>
+<p>We do not store your messages or phone number in any database. Messages may appear briefly in the server log for debugging and are not shared with anyone.</p>
+<h2>Sharing</h2>
+<p>We do not sell or share your data with third parties. Messages pass through Meta (WhatsApp) according to Meta's own policies.</p>
+<h2>Deleting your data</h2>
+<p>Since we keep no data, there is nothing to delete. To stop, simply stop messaging the bot. For any request, contact the course instructor.</p>
+<div class="ar"><h2>بالعربية</h2>
+<p>هذا بوت تعليمي للأسئلة الشائعة. نستقبل رقمك ونص رسالتك فقط لنرسل لك الجواب، ولا نخزّنهما في قاعدة بيانات، ولا نشاركهما مع أي جهة.</p></div>
+</body></html>"""
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy():
+    return PRIVACY_HTML
 
 
 @app.get("/")
