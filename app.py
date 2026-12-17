@@ -145,10 +145,10 @@ def whatsapp_webhook(Body: str = Form(...), From: str = Form(...)):
 
 # ---------- 4b) Meta WhatsApp Cloud API ----------
 # Set these in Render > Environment (never in the code):
-META_TOKEN = os.getenv("META_TOKEN", "")              # access token
-META_PHONE_ID = os.getenv("META_PHONE_ID", "")        # Phone number ID of the test number
-META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "ppu-verify")  # any word you choose
-GRAPH = os.getenv("GRAPH_VERSION", "v23.0")
+META_TOKEN = os.getenv("META_TOKEN", "").strip()              # access token
+META_PHONE_ID = os.getenv("META_PHONE_ID", "").strip()        # Phone number ID of the test number
+META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "ppu-verify").strip()  # any word you choose
+GRAPH = os.getenv("GRAPH_VERSION", "v23.0").strip()
 
 
 def meta_send(to, text):
@@ -165,6 +165,9 @@ def meta_send(to, text):
     except urllib.error.HTTPError as e:
         print("[meta] send failed:", e.code, e.read().decode()[:300])
         return e.code
+    except Exception as e:                  # never crash the webhook
+        print("[meta] send error:", type(e).__name__, str(e)[:120])
+        return 0
 
 
 @app.get("/meta-webhook")
